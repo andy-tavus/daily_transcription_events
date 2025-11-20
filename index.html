@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily.co Transcription Events - Tavus Conversations Testing</title>
+  <script src="https://unpkg.com/@daily-co/daily-js"></script>
+  <style>
+    body {	
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    
+    #header {
+      margin-bottom: 20px;
+    }
+    
+    #controls {
+      margin-bottom: 20px;
+    }
+    
+    #main-content {
+      display: flex;
+      flex: 1;
+      gap: 20px;
+      overflow: hidden;
+    }
+    
+    #video-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    
+    #transcription-section {
+      width: 400px;
+      border-left: 2px solid #ccc;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    #transcription-log {
+      flex: 1;
+      overflow-y: auto;
+      background: #f5f5f5;
+      padding: 15px;
+      border-radius: 5px;
+    }
+    
+    #transcription-list {
+      list-style-type: none;
+      padding: 0;
+      margin: 0;
+    }
+    
+    .transcription-item {
+      margin-bottom: 15px;
+      padding: 10px;
+      background: white;
+      border-radius: 3px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    
+    .transcription-item .speaker {
+      font-weight: bold;
+      color: #0066cc;
+      margin-bottom: 5px;
+    }
+    
+    .transcription-item .text {
+      color: #333;
+    }
+    
+    .transcription-item .timestamp {
+      font-size: 0.8em;
+      color: #999;
+      margin-top: 5px;
+    }
+    
+    .status-message {
+      padding: 8px;
+      margin-bottom: 10px;
+      background: #e3f2fd;
+      border-left: 3px solid #2196f3;
+      font-size: 0.9em;
+    }
+    
+    video {
+      background: black;
+      width: 100%;
+      max-width: 800px;
+      height: auto;
+      border-radius: 8px;
+    }
+    
+    input[type="text"] {
+      padding: 8px;
+      width: 300px;
+      margin-right: 10px;
+    }
+    
+    button {
+      padding: 8px 16px;
+      background: #0066cc;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    
+    button:hover {
+      background: #0052a3;
+    }
+    
+    code {
+      background: #f0f0f0;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <h1>Daily.co Transcription Events Testing</h1>
+    <h2>Test Daily.co's transcription events with Tavus conversations</h2>
+    <h3>Note: Set <code>enable_closed_captions: true</code> when creating the conversation via the <a href="https://docs.tavus.io/api-reference/conversations/create-conversation#body-properties-enable-closed-captions" target="_blank">Tavus API</a></h3>
+    <h3>User will need to allow mic/camera access in browser.</h3>
+  </div>
+
+  <div id="controls">
+    <label for="room-url">Enter Room URL:</label>
+    <input type="text" id="room-url" placeholder="https://tavus.daily.co/c123456abcde">
+    <button id="join-btn">JOIN</button>
+  </div>
+  
+  <div id="main-content">
+    <div id="video-section">
+      <video id="participant-video" autoplay playsinline></video>
+    </div>
+    
+    <div id="transcription-section">
+      <h3>Transcription Log</h3>
+      <div id="transcription-log">
+        <ul id="transcription-list"></ul>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    let callObject = null;
+
+    document.getElementById('join-btn').addEventListener('click', async () => {
+      const roomUrl = document.getElementById('room-url').value;
+
+      if (!roomUrl) {
+        alert('Please enter a valid room URL.');
+        return;
+      }
+
+      // Create the call object
+      callObject = DailyIframe.createCallObject();
+
+      // Set up transcription event listeners
+      setupTranscriptionListeners();
+
+      // Join the room
+      try {
+        await callObject.join({ 
+          url: roomUrl,
+          userName: "Local" // Specify the name of the joining participant (local user). This should NOT be "Guest"
+        });
+        console.log('Joined the call successfully');
+
+        // Add a delay before checking for participants
+        setTimeout(() => {
+          checkForExistingParticipant();
+        }, 1500); // Wait for 1.5 seconds before checking
+      } catch (error) {
+        console.error('Error joining the call:', error);
+        alert('Failed to join the call. Please check the room URL.');
+      }
+    });
+
+    function setupTranscriptionListeners() {
+      // Listen for transcription started event
+      callObject.on('transcription-started', (event) => {
+        console.log('Transcription has started', event);
+        addStatusMessage('Transcription started');
+      });
+
+      // Listen for transcription stopped event
+      callObject.on('transcription-stopped', (event) => {
+        console.log('Transcription has stopped', event);
+        addStatusMessage('Transcription stopped');
+      });
+
+      // Listen for transcription messages
+      callObject.on('transcription-message', (event) => {
+        console.log('Transcription message:', event);
+        const { text, participantId, timestamp } = event;
+        
+        // Display all transcription messages
+        if (text) {
+          displayTranscription(text, participantId, timestamp);
+        }
+      });
+
+      // Listen for transcription errors
+      callObject.on('transcription-error', (error) => {
+        console.error('Transcription error:', error);
+        addStatusMessage('Transcription error occurred', true);
+      });
+    }
+
+    function addStatusMessage(message, isError = false) {
+      const transcriptionList = document.getElementById('transcription-list');
+      const statusDiv = document.createElement('div');
+      statusDiv.className = 'status-message';
+      if (isError) {
+        statusDiv.style.background = '#ffebee';
+        statusDiv.style.borderColor = '#f44336';
+      }
+      statusDiv.textContent = message;
+      transcriptionList.appendChild(statusDiv);
+      scrollToBottom();
+    }
+
+    function displayTranscription(text, participantId, timestamp) {
+      const transcriptionList = document.getElementById('transcription-list');
+      const listItem = document.createElement('li');
+      listItem.className = 'transcription-item';
+      
+      // Get participant name
+      const participants = callObject.participants();
+      const participant = participants[participantId];
+      const speakerName = participant ? (participant.user_name || 'Unknown') : 'Unknown';
+      
+      // Format timestamp
+      const time = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+      
+      listItem.innerHTML = `
+        <div class="speaker">${speakerName}</div>
+        <div class="text">${text}</div>
+        <div class="timestamp">${time}</div>
+      `;
+      
+      transcriptionList.appendChild(listItem);
+      scrollToBottom();
+    }
+
+    function scrollToBottom() {
+      const transcriptionLog = document.getElementById('transcription-log');
+      transcriptionLog.scrollTop = transcriptionLog.scrollHeight;
+    }
+
+    function checkForExistingParticipant() {
+      const participants = callObject.participants();
+      console.log('Participants:', participants);
+
+      const existingParticipant = Object.values(participants).find(
+        (participant) => participant.local === false
+      );
+
+      if (existingParticipant) {
+        console.log(`Existing participant found: ${existingParticipant.user_id}`);
+
+        // Subscribe to the participant's video and audio tracks
+        if (existingParticipant.tracks.video.state === 'playable') {
+          const videoElement = document.getElementById('participant-video');
+          videoElement.srcObject = new MediaStream([existingParticipant.tracks.video.persistentTrack]);
+        } else {
+          console.log('No playable video track for existing participant.');
+        }
+
+        if (existingParticipant.tracks.audio.state === 'playable') {
+          const audioStream = new MediaStream([existingParticipant.tracks.audio.persistentTrack]);
+          const audio = new Audio();
+          audio.srcObject = audioStream;
+          audio.autoplay = true;
+        } else {
+          console.log('No playable audio track for existing participant.');
+        }
+      } else {
+        console.log('No existing participant found.');
+      }
+    }
+  </script>
+</body>
+</html>
+
